@@ -328,10 +328,10 @@ function logPreset(id){const p=preset(id);if(!p)return;const t=sumItems(p.items)
  S.log.push(e);save();render();toast('Logged '+p.name,()=>{S.log=S.log.filter(x=>x.id!==e.id);save();render()})}
 
 /* ---------- meal (preset) editor ---------- */
-function editPreset(id,draft){const orig=id?preset(id):null;const d=orig?clone(orig):draft?clone(draft):{id:uid(),name:'',items:[I('',100,0,0,0,0)]};
+function editPreset(id,draft,opts){opts=opts||{};const orig=id?preset(id):null;const d=orig?clone(orig):draft?clone(draft):{id:uid(),name:'',items:[I('',100,0,0,0,0)]};
  const ratio=it=>{const g=n(it.g);it._r=g>0?{kcal:n(it.kcal)/g,p:n(it.p)/g,c:n(it.c)/g,f:n(it.f)/g}:null};d.items.forEach(ratio);
  const md=modal('<div id="pe"></div>');
- const draw=()=>{const t=sumItems(d.items);md.querySelector('#pe').innerHTML=`<h2>${orig?'Edit meal':'Create custom meal'}</h2>
+ const draw=()=>{const t=sumItems(d.items);md.querySelector('#pe').innerHTML=`<h2>${opts.title||(orig?'Edit meal':'Create custom meal')}</h2>
   <label class="f">Meal name<input data-k="name" value="${esc(d.name)}" placeholder="e.g. Post-workout chicken bowl"></label>
   ${d.steps&&d.steps.length?`<details class="small" style="margin-top:8px"><summary>Recipe steps</summary><ol>${d.steps.map(x=>`<li>${esc(x)}</li>`).join('')}</ol></details>`:''}
   <h3 style="margin-top:14px">Ingredients</h3><p class="tiny mute">Pick an ingredient from the list (start typing) and its macros fill in from the built-in food table, or type your own numbers. Changing grams scales that line. Use raw weights for meat and dry weights for oats, rice and pasta.</p>${FOODLIST}
@@ -344,7 +344,7 @@ function editPreset(id,draft){const orig=id?preset(id):null;const d=orig?clone(o
    <button class="ghost" data-del="${i}" aria-label="Remove ingredient">✕</button></div>`).join('')}
   <button data-add>+ Add ingredient</button>
   <p class="num" style="font-size:22px;margin:14px 0 4px" id="peT">${r0(t.g)} g · ${r0(t.kcal)} kcal · P ${r0(t.p)} · C ${r0(t.c)} · F ${r0(t.f)}</p>
-  <div class="row">${orig?'<button class="danger" data-rm>Delete meal</button>':''}<span class="sp"></span><button data-x>Cancel</button><button class="pri" data-save>Save meal</button></div>`;
+  <div class="row">${orig?'<button class="danger" data-rm>Delete meal</button>':''}<span class="sp"></span><button data-x>Cancel</button>${opts.logBtn?'<button data-savelog>Save and log 1 serving</button>':''}<button class="pri" data-save>${opts.saveLabel||'Save meal'}</button></div>`;
   const root=md.querySelector('#pe');
   root.querySelector('[data-k=name]').oninput=e=>d.name=e.target.value;
   root.querySelectorAll('[data-i]').forEach(inp=>inp.oninput=()=>{const it=d.items[inp.dataset.i],fk=inp.dataset.f;
@@ -356,11 +356,14 @@ function editPreset(id,draft){const orig=id?preset(id):null;const d=orig?clone(o
   root.querySelector('[data-add]').onclick=()=>{const ni=I('',100,0,0,0,0);ratio(ni);d.items.push(ni);draw()};
   root.querySelector('[data-x]').onclick=closeModal;
   const rm=root.querySelector('[data-rm]');if(rm)rm.onclick=()=>{const used=S.template.some(s=>s.pid===d.id);S.presets=S.presets.filter(p=>p.id!==d.id);if(used)S.template.forEach(s=>{if(s.pid===d.id)s.pid=''});save();closeModal();render();toast('Meal deleted')};
-  root.querySelector('[data-save]').onclick=()=>{d.name=d.name.trim()||'Custom meal';d.items=d.items.filter(i=>i.name.trim()||n(i.kcal));if(!d.items.length){toast('Add at least one ingredient');return}
+  const sl=root.querySelector('[data-savelog]');if(sl)sl.onclick=()=>doSave(true);
+  root.querySelector('[data-save]').onclick=()=>doSave(false);
+  function doSave(logIt){d.name=d.name.trim()||'Custom meal';d.items=d.items.filter(i=>i.name.trim()||n(i.kcal));if(!d.items.length){toast('Add at least one ingredient');return}
    d.items.forEach(i=>{delete i._r;i.name=i.name.trim()||d.name;['g','kcal','p','c','f'].forEach(k=>i[k]=n(i[k]))});
    if(orig)Object.assign(orig,d);else S.presets.push(d);
    const t=sumItems(d.items);let upd=0;S.log.forEach(m=>{if(m.pid===d.id){Object.assign(m,{name:d.name,g:r0(t.g),kcal:r0(t.kcal),p:r1(t.p),c:r1(t.c),f:r1(t.f)});upd++}});
-   save();closeModal();render();toast(upd?`Meal saved. Updated ${upd} logged today.`:'Meal saved')}};
+   if(logIt){const e={id:uid(),pid:d.id,name:d.name,g:r0(t.g),kcal:r0(t.kcal),p:r1(t.p),c:r1(t.c),f:r1(t.f),thumb:null,at:Date.now(),src:'preset'};S.log.push(e)}
+   save();closeModal();if(opts.onSaved)opts.onSaved(d,logIt);render();toast(logIt?`Saved to Quick add and logged ${d.name}`:upd?`Meal saved. Updated ${upd} logged today.`:`Saved "${d.name}" to Quick add on the Food tab`)}};
  draw()}
 
 /* ---------- workout editor ---------- */
@@ -511,6 +514,7 @@ function renderChef(){if(CH.kcal==null){const t=slotTarget(CH.slot);CH.kcal=t.kc
  ${r.items.map((i,x)=>`<tr><td>${esc(i.name)} <button class="ghost" data-rx="${x}" aria-label="Remove ${esc(i.name)}" style="min-height:32px;padding:0 8px;border:0">✕</button></td><td style="text-align:right"><input type="number" inputmode="decimal" data-rg="${x}" value="${r0(i.g)}" style="width:76px;min-height:38px;padding:4px 6px;text-align:right" aria-label="Grams of ${esc(i.name)}"></td><td style="text-align:right">${r0(i.kcal)}</td><td style="text-align:right">${r0(i.p)}</td><td style="text-align:right">${r0(i.c)}</td><td style="text-align:right">${r0(i.f)}</td></tr>`).join('')}</tbody></table>
  <h3 style="margin-top:14px">How to make it</h3><ol class="small">${r.steps.map(x=>`<li style="margin:4px 0">${esc(x)}</li>`).join('')}</ol>
  ${r.tip?`<p class="small"><b>Flavour tip:</b> ${esc(r.tip)}</p>`:''}
+ ${r.saved?`<p class="small" style="color:var(--ok);font-weight:600">✓ ${esc(r.saved)} <button class="ghost" id="goFood" style="min-height:36px;padding:4px 10px">Open Food tab</button></p>`:''}
  <div class="row"><button class="pri" id="rLog">Log 1 serving now</button><button id="rSave">Save to quick add</button><button class="ghost" id="rEdit">Edit, then save</button></div></div>`:''}`;
  document.querySelectorAll('[data-slot]').forEach(b=>b.onclick=()=>{CH.slot=b.dataset.slot;const t=slotTarget(CH.slot);CH.kcal=t.kcal;CH.p=t.p;CH.res=null;CH.msg='';CH.seen=[];render()});
  const addI=v=>{v=String(v||'').trim();if(!v)return;const L=S.pantry[CH.slot]=S.pantry[CH.slot]||[];if(!L.some(y=>y.toLowerCase()===v.toLowerCase()))L.push(v.slice(0,60));save();render();const x=$('#ingIn');x&&x.focus()};
@@ -525,8 +529,10 @@ function renderChef(){if(CH.kcal==null){const t=slotTarget(CH.slot);CH.kcal=t.kc
  $('#useShare').onclick=()=>{CH.kcal=tt.kcal;CH.p=tt.p;render()};
  $('#cookB').onclick=cook;
  if(r){$('#rLog').onclick=()=>{const e2={id:uid(),name:r.name,g:r0(ps.g),kcal:r0(ps.kcal),p:r1(ps.p),c:r1(ps.c),f:r1(ps.f),thumb:null,at:Date.now(),src:'chef'};S.log.push(e2);save();render();toast('Logged '+r.name,()=>{S.log=S.log.filter(x=>x.id!==e2.id);save();render()})};
-  $('#rSave').onclick=()=>{S.presets.push(recipePreset(r));save();toast('Saved to quick add (per serving)')};
-  $('#rEdit').onclick=()=>editPreset(null,recipePreset(r));
+  $('#rSave').onclick=()=>{const np=recipePreset(r),ex=r.pid&&preset(r.pid);if(ex){np.id=ex.id;Object.assign(ex,np)}else{S.presets.push(np);r.pid=np.id}r.saved='Saved to Quick add on the Food tab.';save();render();toast('Saved to Quick add (per serving)')};
+  $('#rEdit').onclick=()=>editPreset(r.pid&&preset(r.pid)?r.pid:null,recipePreset(r),{title:'Edit recipe, then save',saveLabel:'Save to Quick add',logBtn:true,onSaved:(d,logged)=>{const k=CH.servings||1;
+   r.pid=d.id;r.name=d.name;r.items=d.items.map(i=>I(i.name,r1(i.g*k),r0(i.kcal*k),r1(i.p*k),r1(i.c*k),r1(i.f*k)));r.saved=logged?'Saved to Quick add and logged.':'Saved to Quick add on the Food tab.'}});
+  const gf=$('#goFood');if(gf)gf.onclick=()=>setTab('food');
   document.querySelectorAll('[data-rg]').forEach(el=>el.onchange=()=>{const it=r.items[+el.dataset.rg],nw=n(el.value),g=n(it.g);if(g>0&&nw>0){const k=nw/g;it.kcal=r0(it.kcal*k);it.p=r1(it.p*k);it.c=r1(it.c*k);it.f=r1(it.f*k);it.g=nw}render()});
   document.querySelectorAll('[data-rx]').forEach(b=>b.onclick=()=>{if(r.items.length>1){r.items.splice(+b.dataset.rx,1);render()}})}
 }
